@@ -24,8 +24,9 @@ const $ = (id) => document.getElementById(id);
 let files = [];
 let pairs = [];
 let nextId = 1;
-let greedyTask = null;
+let pairTask = null;
 let visiblePair = null;
+let activeHighlightMode = 'greedy';
 
 function defaultCompare(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -75,6 +76,16 @@ function tokenizeCode(source, ext) {
     '|=', '^=', '@=', ':=', '&&', '||', '++', '--', '::'
   ];
 
+  const skipLine = () => {
+    while (i < n && source[i] !== '\n') {
+      if (source[i] === '\\' && (source[i + 1] === '\n' || (source[i + 1] === '\r' && source[i + 2] === '\n'))) {
+        i += source[i + 1] === '\r' ? 3 : 2;
+        continue;
+      }
+      i++;
+    }
+  };
+
   while (i < n) {
     const start = i;
     const c = source[i];
@@ -84,13 +95,13 @@ function tokenizeCode(source, ext) {
       continue;
     }
 
-    if (isPy && c === '#') {
-      while (i < n && source[i] !== '\n') i++;
+    if (c === '#') {
+      skipLine();
       continue;
     }
 
     if (!isPy && c === '/' && source[i + 1] === '/') {
-      while (i < n && source[i] !== '\n') i++;
+      skipLine();
       continue;
     }
 
@@ -321,11 +332,12 @@ function updateUI() {
 }
 
 function invalidate() {
-  if (greedyTask) greedyTask.abort();
+  if (pairTask) pairTask.abort();
   visiblePair = null;
   pairs = [];
   $('results').classList.add('hidden');
-  $('comparePanel').classList.add('hidden');$('exportBtn').disabled = true;
+  $('comparePanel').classList.add('hidden');
+  $('exportBtn').disabled = true;
 }
 
 function error(message) {
@@ -416,15 +428,70 @@ function highlightSource(file, windows, commonSignatures) {
   return html + escapeHtml(file.source.slice(pos));
 }
 
+function indicesToWindows(indices) {
+  const windows = [];
+  if (!indices || !indices.length) return windows;
+  let start = indices[0];
+  let prev = indices[0];
+  for (let i = 1; i < indices.length; i++) {
+    if (indices[i] === prev + 1) {
+      prev = indices[i];
+    } else {
+      windows.push({ from: start, to: prev });
+      start = indices[i];
+      prev = indices[i];
+    }
+  }
+  windows.push({ from: start, to: prev });
+  return windows;
+}
+
+function updateModeButtons() {
+  document.querySelectorAll('.view-btn').forEach((btn) => {
+    const isActive = btn.dataset.mode === activeHighlightMode;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  });
+}
+
+function renderCodeHighlight(pair) {
+  if (!pair) return;
+  const legend = $('fragmentLegend');
+
+  if (activeHighlightMode === 'greedy' && pair.greedy) {
+    const windows = (key) => pair.greedy.blocks.map((block) => ({
+      from: block[key],
+      to: block[key] + block.length - 1
+    }));
+    $('codeA').innerHTML = highlightSource(pair.a, windows('a_start'), null);
+    $('codeB').innerHTML = highlightSource(pair.b, windows('b_start'), null);
+    legend.textContent = 'Vista Greedy: selecciona primero los bloques coincidentes más largos (incluso reordenados) sin reutilizar tokens.';
+    return;
+  }
+
+  if (activeHighlightMode === 'dp' && pair.dp) {
+    $('codeA').innerHTML = highlightSource(pair.a, indicesToWindows(pair.dp.a_indices), null);
+    $('codeB').innerHTML = highlightSource(pair.b, indicesToWindows(pair.dp.b_indices), null);
+    legend.textContent = 'Vista Programación Dinámica (LCS): resalta la subsecuencia común más larga respetando el orden exacto del código.';
+    return;
+  }
+
+  $('codeA').innerHTML = highlightSource(pair.a, pair.seqA, pair.commonSignatures);
+  $('codeB').innerHTML = highlightSource(pair.b, pair.seqB, pair.commonSignatures);
+  legend.textContent = 'Vista Merge Sort: resalta fragmentos (shingles) cuyos tokens normalizados coinciden en ambos programas.';
+}
+
 async function showPair(pairIndex, scroll = true) {
   const pair = pairs[pairIndex];
   if (!pair) return;
-  if (greedyTask) greedyTask.abort();
+  if (pairTask) pairTask.abort();
   visiblePair = pair;
 
-  $('comparePanel').classList.remove('hidden');$('pairTitle').textContent = `${pair.a.name} vs. ${pair.b.name}`;
+  $('comparePanel').classList.remove('hidden');
+  $('pairTitle').textContent = `${pair.a.name} vs. ${pair.b.name}`;
   $('pairScore').textContent = `${pair.score.toFixed(1)}%`;
-  $('pairScore').className = 'score ' + classify(pair.score);$('pairMeta').textContent = '';
+  $('pairScore').className = 'score ' + classify(pair.score);
+  $('pairMeta').textContent = '';
 
   [
     `Tokens iguales: ${pair.sharedTokens}`,
@@ -439,47 +506,67 @@ async function showPair(pairIndex, scroll = true) {
 
   $('codeNameA').textContent = pair.a.name;
   $('codeNameB').textContent = pair.b.name;
-  $('codeA').innerHTML = highlightSource(pair.a, pair.seqA, pair.commonSignatures);$('codeB').innerHTML = highlightSource(pair.b, pair.seqB, pair.commonSignatures);
+  updateModeButtons();
+  renderCodeHighlight(pair);
 
   if (scroll) {
     $('comparePanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  const status = $('greedyStatus');
-  const legend = $('fragmentLegend');
-  legend.textContent = 'Resaltado de secuencias compartidas del análisis original.';
-  status.textContent = 'Analizando bloques con Greedy…';
+
+  const greedyEl = $('greedyStatus');
+  const dpEl = $('dpStatus');
+  greedyEl.textContent = 'Greedy: analizando bloques…';
+  if (dpEl) dpEl.textContent = 'Programación Dinámica (LCS): calculando subsecuencia común más larga…';
+
   if (pair.a.tokens.length > 2000 || pair.b.tokens.length > 2000) {
-    status.textContent = 'Greedy admite hasta 2,000 tokens por programa. Se muestra el resaltado original.';
+    greedyEl.textContent = 'Greedy admite hasta 2,000 tokens por programa. Se muestra el resaltado de Merge Sort.';
+    if (dpEl) dpEl.textContent = 'Programación Dinámica (LCS) admite hasta 2,000 tokens por programa.';
     return;
   }
+
   const controller = new AbortController();
-  greedyTask = controller;
-  const timeout = setTimeout(() => controller.abort(), 12000);
+  pairTask = controller;
+  const timeout = setTimeout(() => controller.abort(), 15000);
+
+  const tokensA = pair.a.tokens.map((t) => t.value);
+  const tokensB = pair.b.tokens.map((t) => t.value);
+  const minLen = Number($('gramSize').value);
+
   try {
+    // 1. Ejecutar Greedy String Tiling
     if (!pair.greedy) {
-      const result = await greedyMatch(
-        pair.a.tokens.map(t => t.value),
-        pair.b.tokens.map(t => t.value),
-        Number($('gramSize').value),
-        { signal: controller.signal }
-      );
-      pair.greedy = result;
+      const tG0 = performance.now();
+      const greedyRes = await greedyMatch(tokensA, tokensB, minLen, { signal: controller.signal });
+      greedyRes.time_ms = Math.round((performance.now() - tG0) * 10) / 10;
+      pair.greedy = greedyRes;
     }
-    if (visiblePair !== pair || greedyTask !== controller) return;
-    const result = pair.greedy;
-    const windows = key => result.blocks.map(block => ({
-      from: block[key], to: block[key] + block.length - 1
-    }));
-    $('codeA').innerHTML = highlightSource(pair.a, windows('a_start'), null);
-    $('codeB').innerHTML = highlightSource(pair.b, windows('b_start'), null);
-    status.textContent = `Cobertura Greedy: ${result.coverage.toFixed(1)}% · ${result.blocks.length} bloques · ${result.matched_tokens} tokens emparejados · mínimo ${result.min_length} tokens`;
-    legend.textContent = 'Greedy selecciona primero los bloques más largos y no reutiliza tokens. Su cobertura es independiente del porcentaje de similitud.';
+    if (visiblePair !== pair || pairTask !== controller) return;
+
+    const g = pair.greedy;
+    greedyEl.textContent = `Cobertura Greedy: ${g.coverage.toFixed(1)}% · ${g.blocks.length} bloques · ${g.matched_tokens} tokens emparejados · ${g.time_ms} ms`;
+    renderCodeHighlight(pair);
+
+    // 2. Ejecutar Programación Dinámica (LCS)
+    if (typeof dpLcsMatch === 'function') {
+      if (!pair.dp) {
+        pair.dp = await dpLcsMatch(tokensA, tokensB, { signal: controller.signal });
+      }
+      if (visiblePair !== pair || pairTask !== controller) return;
+
+      const d = pair.dp;
+      if (dpEl) {
+        dpEl.textContent = `Programación Dinámica (LCS): ${d.similarity.toFixed(1)}% · ${d.lcs_length} tokens en orden · ${formatNum(d.cells)} celdas DP · ${d.time_ms} ms`;
+      }
+      renderCodeHighlight(pair);
+    }
   } catch (err) {
-    if (visiblePair !== pair || greedyTask !== controller) return;
-    status.textContent = (err.name === 'AbortError' ? 'Greedy superó el tiempo de espera.' : `Greedy: ${err.message}`) + ' Se muestra el resaltado original.';
+    if (visiblePair !== pair || pairTask !== controller) return;
+    const msg = err.name === 'AbortError' ? 'Superó el tiempo de espera.' : err.message;
+    if (!pair.greedy) greedyEl.textContent = `Greedy: ${msg} Se muestra el resaltado de Merge Sort.`;
+    if (dpEl && !pair.dp) dpEl.textContent = `Programación Dinámica (LCS): ${msg}`;
   } finally {
     clearTimeout(timeout);
-    if (greedyTask === controller) greedyTask = null;
+    if (pairTask === controller) pairTask = null;
   }
 }
 
@@ -538,7 +625,8 @@ function analyze() {
     table.appendChild(tr);
   });
 
-  $('results').classList.remove('hidden');$('exportBtn').disabled = false;
+  $('results').classList.remove('hidden');
+  $('exportBtn').disabled = false;
   showPair(0, false);
   $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -556,11 +644,13 @@ function exportCSV() {
     [
       'Archivo A',
       'Archivo B',
-      'Similitud (%)',
+      'Similitud Merge Sort (%)',
       'Tokens comunes',
       'Secuencias comunes',
       'Puntuación tokens (%)',
-      'Puntuación secuencias (%)'
+      'Puntuación secuencias (%)',
+      'Cobertura Greedy (%)',
+      'Similitud DP LCS (%)'
     ]
   ];
 
@@ -572,7 +662,9 @@ function exportCSV() {
       p.sharedTokens,
       p.sharedSequences,
       p.tokenScore.toFixed(1),
-      p.sequenceScore.toFixed(1)
+      p.sequenceScore.toFixed(1),
+      p.greedy ? p.greedy.coverage.toFixed(1) : 'N/A',
+      p.dp ? p.dp.similarity.toFixed(1) : 'N/A'
     ]);
   }
 
@@ -580,7 +672,7 @@ function exportCSV() {
   const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = 'proyecto_lai_resultados.csv';
+  anchor.download = 'proyecto_dpsc_resultados.csv';
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
@@ -592,20 +684,36 @@ function startOver() {
   pairs = [];
   nextId = 1;
   $('fileInput').value = '';
-  $('snippetName').value = '';$('snippetCode').value = '';
-  $('gramSize').value = '5';$('resultsBody').replaceChildren();
-  $('pairMeta').replaceChildren();$('codeA').textContent = '';
-  $('codeB').textContent = '';$('pairTitle').textContent = 'Comparación';
+  $('snippetName').value = '';
+  $('snippetCode').value = '';
+  $('gramSize').value = '5';
+  $('resultsBody').replaceChildren();
+  $('pairMeta').replaceChildren();
+  $('codeA').textContent = '';
+  $('codeB').textContent = '';
+  $('pairTitle').textContent = 'Comparación';
   $('pairScore').textContent = '0%';
-  $('statFiles').textContent = '0';$('statPairs').textContent = '0';
-  $('statTop').textContent = '0\%';$('operationStats').textContent = '0 comparaciones de Merge Sort';
+  $('statFiles').textContent = '0';
+  $('statPairs').textContent = '0';
+  $('statTop').textContent = '0%';
+  $('operationStats').textContent = '0 comparaciones de Merge Sort';
+  if ($('dpStatus')) $('dpStatus').textContent = '';
   error('');
   invalidate();
   updateUI();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-$('dropzone').addEventListener('click', () => $('fileInput').click());$('dropzone').addEventListener('keydown', (e) => {
+document.querySelectorAll('.view-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeHighlightMode = btn.dataset.mode;
+    updateModeButtons();
+    renderCodeHighlight(visiblePair);
+  });
+});
+
+$('dropzone').addEventListener('click', () => $('fileInput').click());
+$('dropzone').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
     $('fileInput').click();
@@ -615,7 +723,8 @@ $('dropzone').addEventListener('dragover', (e) => {
   e.preventDefault();
   $('dropzone').classList.add('dragover');
 });
-$('dropzone').addEventListener('dragleave', () => {$('dropzone').classList.remove('dragover');
+$('dropzone').addEventListener('dragleave', () => {
+  $('dropzone').classList.remove('dragover');
 });
 $('dropzone').addEventListener('drop', (e) => {
   e.preventDefault();
@@ -635,7 +744,7 @@ $('addSnippetBtn').addEventListener('click', () => {
   let name = $('snippetName').value.trim() || `codigo_${nextId}.py`;
 
   const extMatch = name.match(/\.([a-z0-9]+)$/i);
-  const validExts = ['py', 'c', 'cpp', 'h', 'hpp'];
+  const validExts = ['py', 'c', 'cpp'];
 
   if (!extMatch || !validExts.includes(extMatch[1].toLowerCase())) {
     name += '.py';
@@ -645,13 +754,15 @@ $('addSnippetBtn').addEventListener('click', () => {
   if (issue) {
     error(issue);
   } else {
-    $('snippetCode').value = '';$('snippetName').value = '';
+    $('snippetCode').value = '';
+    $('snippetName').value = '';
   }
   updateUI();
 });
 
 $('analyzeBtn').addEventListener('click', analyze);
-$('exportBtn').addEventListener('click', exportCSV);$('gramSize').addEventListener('change', () => {
+$('exportBtn').addEventListener('click', exportCSV);
+$('gramSize').addEventListener('change', () => {
   invalidate();
   updateUI();
 });

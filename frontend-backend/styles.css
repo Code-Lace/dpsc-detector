@@ -1237,3 +1237,189 @@ mark {
     box-shadow: none;
   }
 }
+/* Métricas de algoritmos y selector de vista en comparación */
+.algo-metrics {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+
+.algo-status {
+  margin: 0;
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: var(--blush);
+  color: var(--plum);
+  font: 600 12.5px/1.45 var(--mono);
+}
+
+.view-switch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.view-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--plum);
+  margin-right: 4px;
+}
+
+.view-btn {
+  border: 1.5px solid var(--mauve);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--plum);
+  padding: 6px 13px;
+  font: 600 12px/1.3 var(--ui);
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.view-btn:hover {
+  background: var(--blush);
+  border-color: var(--plum);
+}
+
+.view-btn.active {
+  background: var(--black);
+  color: var(--blush);
+  border-color: var(--black);
+}
+
+/* Secciones de Experimentación, Resultados y Equipo */
+.subhead {
+  margin: 0 0 12px;
+  font: 700 22px/1.2 var(--title);
+  color: var(--black);
+}
+
+.exp-grid,
+.about-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.exp-card,
+.about-card {
+  background: #fff;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--mauve);
+}
+
+.exp-tag {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--blush);
+  color: var(--plum);
+  font: 700 10px/1.4 var(--ui);
+  letter-spacing: 0.7px;
+}
+
+.exp-card strong,
+.about-card strong {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--title);
+  font-size: 18px;
+  color: var(--black);
+}
+
+.exp-card p,
+.about-card p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.chart-box {
+  margin-top: 22px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid var(--mauve);
+}
+
+.chart-title {
+  margin: 0 0 14px;
+  font: 700 15px/1.3 var(--ui);
+  color: var(--plum);
+}
+
+.chart-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) 1fr 64px;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.chart-row:last-child {
+  margin-bottom: 0;
+}
+
+.chart-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.chart-val {
+  text-align: right;
+  font: 700 13px/1 var(--mono);
+  color: var(--black);
+}
+
+.conclusion-box {
+  margin-top: 18px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--blush);
+  border-left: 4px solid var(--plum);
+  color: var(--plum);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.conclusion-box strong {
+  color: var(--black);
+}
+
+.conclusion-box p {
+  margin: 6px 0 0;
+}
+
+.team-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+
+.team-list li {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--plum);
+  color: var(--blush);
+  font: 600 13px/1.3 var(--ui);
+}
+
+@media (max-width: 600px) {
+  .chart-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .chart-val {
+    text-align: left;
+  }
+}
