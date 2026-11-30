@@ -94,9 +94,6 @@ function tokenizeCode(source, ext) {
       i++;
       continue;
     }
-    while (i < n) {
-    const start = i;
-    const c = source[i];
 
     if (c === '#') {
       skipLine();
@@ -112,17 +109,6 @@ function tokenizeCode(source, ext) {
       i += 2;
       while (i < n && !(source[i - 1] === '*' && source[i] === '/')) i++;
       i++;
-      continue;
-    }
-    const rest = source.slice(i);
-
-    if (isPy && c === '#') {
-      while (i < n && source[i] !== '\n') i++;
-      continue;
-    }
-
-    if (!isPy && c === '/' && source[i + 1] === '/') {
-      while (i < n && source[i] !== '\n') i++;
       continue;
     }
 
@@ -293,11 +279,11 @@ function evaluate(A, B, k, metrics) {
 
 function escapeHtml(text) {
   return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+    .replace(/&/g, '&')
+    .replace(/</g, '<')
+    .replace(/>/g, '>')
+    .replace(/"/g, '"')
+    .replace(/'/g, '&' + '#39;');
 }
 
 function formatNum(n) {
